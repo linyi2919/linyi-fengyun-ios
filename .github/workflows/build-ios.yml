@@ -1,0 +1,64 @@
+name: Build iOS (unsigned)
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Restore PNG assets from base64
+        run: |
+          python3 - <<'PY'
+          import base64, pathlib
+          path = None
+          for line in ''.join(pathlib.Path(f'assets-part{i}.txt').read_text() for i in range(1,7)).splitlines():
+              if line.startswith('=== '):
+                  path = pathlib.Path(line[4:])
+                  path.parent.mkdir(parents=True, exist_ok=True)
+              elif line.strip() and path:
+                  path.write_bytes(base64.b64decode(line.strip()))
+          print('assets restored')
+          PY
+          find LinyiFengyun/Assets.xcassets -name "*.png" | sort
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build unsigned app
+        run: |
+          xcodebuild \
+            -project LinyiFengyun.xcodeproj \
+            -scheme LinyiFengyun \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          APP_PATH=$(find build/Build/Products -name "LinyiFengyun.app" -maxdepth 3 | head -n 1)
+          echo "App: $APP_PATH"
+          test -n "$APP_PATH"
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r LinyiFengyun-unsigned.ipa Payload
+          ls -lh LinyiFengyun-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LinyiFengyun-unsigned-ipa
+          path: LinyiFengyun-unsigned.ipa
+
+      - name: Upload .app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LinyiFengyun-app
+          path: build/Build/Products/Release-iphoneos/LinyiFengyun.app
